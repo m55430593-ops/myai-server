@@ -1,3 +1,4 @@
+
 import express from "express";
 import cors from "cors";
 import { GoogleGenAI } from "@google/genai";
@@ -10,6 +11,11 @@ app.use(express.static(process.cwd()));
 
 const ai = new GoogleGenAI({
   apiKey: process.env.GEMINI_API_KEY
+});
+
+// Проверка работы сервера
+app.get("/health", (req, res) => {
+  res.json({ status: "MyAI server is running!" });
 });
 
 // Главная страница MyAI
@@ -28,8 +34,14 @@ app.post("/chat", async (req, res) => {
       });
     }
 
+    if (!process.env.GEMINI_API_KEY) {
+      return res.status(500).json({
+        error: "Не найден API-ключ Gemini"
+      });
+    }
+
     const result = await ai.models.generateContent({
-      model: "gemini-2.5-flash",
+      model: "gemini-3.5-flash-lite",
       contents: message
     });
 
@@ -41,11 +53,12 @@ app.post("/chat", async (req, res) => {
     console.error("MyAI error:", error);
 
     res.status(500).json({
-      error: "MyAI пока не может ответить. Попробуйте позже."
+      error: "Не удалось получить ответ от ИИ. Попробуйте позже."
     });
   }
 });
 
+// Запуск сервера
 const PORT = process.env.PORT || 3000;
 
 app.listen(PORT, "0.0.0.0", () => {
