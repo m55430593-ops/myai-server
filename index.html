@@ -25,6 +25,7 @@
       text-align: center;
       border-bottom: 1px solid #25203b;
       background: #0d0a1a;
+      position: relative;
     }
 
     .logo {
@@ -42,6 +43,21 @@
       margin-top: 5px;
     }
 
+    .menu-button {
+      position: absolute;
+      left: 14px;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 42px;
+      height: 42px;
+      background: #211a32;
+      color: white;
+      border: 1px solid #49336d;
+      border-radius: 12px;
+      font-size: 22px;
+      cursor: pointer;
+    }
+
     main {
       width: 100%;
       max-width: 850px;
@@ -50,68 +66,6 @@
       flex: 1;
       display: flex;
       flex-direction: column;
-    }
-
-    .chat-controls {
-      display: flex;
-      gap: 10px;
-      margin-bottom: 12px;
-    }
-
-    .new-chat {
-      flex: 1;
-      padding: 12px;
-      color: white;
-      background: linear-gradient(135deg, #7139b9, #345bc0);
-      border: 0;
-      border-radius: 12px;
-      font-size: 14px;
-      cursor: pointer;
-    }
-
-    .chat-list {
-      display: flex;
-      flex-direction: column;
-      gap: 7px;
-      margin-bottom: 15px;
-    }
-
-    .chat-item {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      padding: 10px 12px;
-      background: #171326;
-      border: 1px solid #302747;
-      border-radius: 11px;
-    }
-
-    .chat-item.active {
-      border-color: #a45cff;
-      background: #24183a;
-    }
-
-    .chat-open {
-      flex: 1;
-      min-width: 0;
-      background: transparent;
-      border: 0;
-      color: white;
-      text-align: left;
-      font-size: 13px;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-      cursor: pointer;
-    }
-
-    .delete-chat {
-      background: #382044;
-      color: #fff;
-      border: 0;
-      border-radius: 7px;
-      padding: 6px 9px;
-      cursor: pointer;
     }
 
     #chat {
@@ -266,6 +220,137 @@
       margin-top: 10px;
     }
 
+    /* Затемнение фона */
+    .drawer-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.65);
+      z-index: 20;
+      opacity: 0;
+      visibility: hidden;
+      transition: 0.25s;
+    }
+
+    .drawer-overlay.open {
+      opacity: 1;
+      visibility: visible;
+    }
+
+    /* Боковая панель */
+    .drawer {
+      position: fixed;
+      z-index: 21;
+      top: 0;
+      left: 0;
+      bottom: 0;
+      width: min(310px, 85vw);
+      background: #100c1e;
+      border-right: 1px solid #302747;
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      transform: translateX(-100%);
+      transition: transform 0.25s ease;
+    }
+
+    .drawer.open {
+      transform: translateX(0);
+    }
+
+    .drawer-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 18px;
+    }
+
+    .drawer-title {
+      font-size: 19px;
+      font-weight: bold;
+    }
+
+    .close-drawer {
+      width: 36px;
+      height: 36px;
+      border: 0;
+      border-radius: 10px;
+      background: #211a32;
+      color: white;
+      font-size: 20px;
+      cursor: pointer;
+    }
+
+    .new-chat {
+      width: 100%;
+      padding: 13px;
+      color: white;
+      background: linear-gradient(135deg, #7139b9, #345bc0);
+      border: 0;
+      border-radius: 12px;
+      font-size: 14px;
+      cursor: pointer;
+      margin-bottom: 20px;
+    }
+
+    .history-label {
+      color: #9992b5;
+      font-size: 12px;
+      margin-bottom: 10px;
+    }
+
+    .chat-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      overflow-y: auto;
+      flex: 1;
+    }
+
+    .chat-item {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 10px;
+      background: #171326;
+      border: 1px solid #302747;
+      border-radius: 11px;
+    }
+
+    .chat-item.active {
+      border-color: #a45cff;
+      background: #24183a;
+    }
+
+    .chat-open {
+      flex: 1;
+      min-width: 0;
+      background: transparent;
+      border: 0;
+      color: white;
+      text-align: left;
+      font-size: 13px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+
+    .delete-chat {
+      background: #382044;
+      color: #fff;
+      border: 0;
+      border-radius: 7px;
+      padding: 6px 9px;
+      cursor: pointer;
+    }
+
+    .empty-history {
+      color: #716a87;
+      font-size: 13px;
+      text-align: center;
+      padding: 20px 5px;
+    }
+
     @media (max-width: 500px) {
       main { padding: 12px; }
       .message { max-width: 92%; }
@@ -276,20 +361,28 @@
 <body>
 
   <header>
+    <button class="menu-button" id="menuButton" type="button" aria-label="Открыть историю">☰</button>
     <div class="logo">✦ MyAI</div>
     <div class="subtitle">Твой персональный ИИ-помощник</div>
   </header>
 
-  <main>
+  <div class="drawer-overlay" id="drawerOverlay"></div>
 
-    <div class="chat-controls">
-      <button class="new-chat" id="newChatButton" type="button">
-        ＋ Новый чат
-      </button>
+  <aside class="drawer" id="drawer">
+    <div class="drawer-header">
+      <div class="drawer-title">История чатов</div>
+      <button class="close-drawer" id="closeDrawer" type="button">✕</button>
     </div>
 
-    <div class="chat-list" id="chatList"></div>
+    <button class="new-chat" id="newChatButton" type="button">
+      ＋ Новый чат
+    </button>
 
+    <div class="history-label">Твои разговоры</div>
+    <div class="chat-list" id="chatList"></div>
+  </aside>
+
+  <main>
     <div id="chat"></div>
 
     <div class="input-area">
@@ -342,6 +435,11 @@
     const previewImage = document.getElementById("previewImage");
     const removeImage = document.getElementById("removeImage");
 
+    const menuButton = document.getElementById("menuButton");
+    const drawer = document.getElementById("drawer");
+    const drawerOverlay = document.getElementById("drawerOverlay");
+    const closeDrawerButton = document.getElementById("closeDrawer");
+
     const STORAGE_KEY = "myai_chats_v2";
     const OLD_KEY = "myai_chat_history";
 
@@ -352,6 +450,24 @@
     let activeChatId = null;
     let selectedImage = null;
     let sending = false;
+
+    function openDrawer() {
+      drawer.classList.add("open");
+      drawerOverlay.classList.add("open");
+    }
+
+    function closeDrawer() {
+      drawer.classList.remove("open");
+      drawerOverlay.classList.remove("open");
+    }
+
+    menuButton.addEventListener("click", openDrawer);
+    closeDrawerButton.addEventListener("click", closeDrawer);
+    drawerOverlay.addEventListener("click", closeDrawer);
+
+    document.addEventListener("keydown", event => {
+      if (event.key === "Escape") closeDrawer();
+    });
 
     function createChat() {
       return {
@@ -366,7 +482,6 @@
       return chats.find(item => item.id === activeChatId);
     }
 
-    // Сохранение всех чатов
     function saveChats() {
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify({
@@ -378,7 +493,6 @@
       }
     }
 
-    // Загрузка и перенос старой истории
     function loadChats() {
       try {
         const saved = localStorage.getItem(STORAGE_KEY);
@@ -432,7 +546,6 @@
       renderActiveChat();
     }
 
-    // Отображение сообщения
     function renderMessage(text, type, image = null) {
       const message = document.createElement("div");
       message.className = "message " + type;
@@ -480,9 +593,16 @@
       renderChatList();
     }
 
-    // Отображение списка чатов
     function renderChatList() {
       chatList.innerHTML = "";
+
+      if (chats.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "empty-history";
+        empty.textContent = "Пока нет сохранённых чатов.";
+        chatList.appendChild(empty);
+        return;
+      }
 
       chats.slice().reverse().forEach(item => {
         const row = document.createElement("div");
@@ -504,6 +624,7 @@
           clearImage();
           renderActiveChat();
           saveChats();
+          closeDrawer();
         });
 
         const deleteButton = document.createElement("button");
@@ -514,7 +635,6 @@
 
         deleteButton.addEventListener("click", () => {
           if (sending) return;
-
           if (!confirm("Удалить этот чат?")) return;
 
           chats = chats.filter(chatItem => chatItem.id !== item.id);
@@ -539,12 +659,10 @@
       });
     }
 
-    // Создание нового чата
     function newChat() {
       if (sending) return;
 
       const item = createChat();
-
       chats.push(item);
 
       if (chats.length > MAX_CHATS) {
@@ -558,18 +676,17 @@
 
       saveChats();
       renderActiveChat();
+      closeDrawer();
     }
 
     newChatButton.addEventListener("click", newChat);
 
-    // Выбор фотографии
     attachButton.addEventListener("click", () => {
       imageInput.click();
     });
 
     imageInput.addEventListener("change", () => {
       const file = imageInput.files[0];
-
       if (!file) return;
 
       const allowedTypes = [
@@ -614,10 +731,8 @@
 
     removeImage.addEventListener("click", clearImage);
 
-    // Добавление сообщения в текущий чат
     function addMessage(text, type, image = null) {
       const active = getActiveChat();
-
       if (!active) return;
 
       active.messages.push({
@@ -638,7 +753,6 @@
       renderActiveChat();
     }
 
-    // Отправка сообщения
     async function sendMessage() {
       if (sending) return;
 
@@ -714,7 +828,6 @@
       }
     });
 
-    // Запуск MyAI
     loadChats();
   </script>
 
