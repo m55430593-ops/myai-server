@@ -8,9 +8,7 @@
   <title>MyAI — твой ИИ-помощник</title>
 
   <style>
-    * {
-      box-sizing: border-box;
-    }
+    * { box-sizing: border-box; }
 
     body {
       margin: 0;
@@ -187,9 +185,7 @@
       height: 43px;
     }
 
-    .attach {
-      background: #302342;
-    }
+    .attach { background: #302342; }
 
     .send {
       background: linear-gradient(135deg, #a45cff, #477bff);
@@ -209,13 +205,8 @@
     }
 
     @media (max-width: 500px) {
-      main {
-        padding: 12px;
-      }
-
-      .message {
-        max-width: 92%;
-      }
+      main { padding: 12px; }
+      .message { max-width: 92%; }
     }
   </style>
 </head>
@@ -288,9 +279,106 @@
     const previewImage = document.getElementById("previewImage");
     const removeImage = document.getElementById("removeImage");
 
+    const HISTORY_KEY = "myai_chat_history";
+    const MAX_MESSAGES = 30;
+
     let selectedImage = null;
     let sending = false;
+    let history = [];
 
+    // Сохранение истории в браузере
+    function saveHistory() {
+      history = history.slice(-MAX_MESSAGES);
+
+      try {
+        localStorage.setItem(HISTORY_KEY, JSON.stringify(history));
+      } catch (error) {
+        // Если места мало, удаляем старые сообщения и фотографии
+        while (history.length > 0) {
+          history.shift();
+
+          try {
+            localStorage.setItem(HISTORY_KEY, JSON.stringify(history));
+            return;
+          } catch (e) {
+            // Продолжаем освобождать место
+          }
+        }
+
+        try {
+          localStorage.setItem(HISTORY_KEY, "[]");
+        } catch (e) {
+          console.warn("Не удалось сохранить историю.");
+        }
+      }
+    }
+
+    // Восстановление истории при открытии страницы
+    function loadHistory() {
+      try {
+        const saved = localStorage.getItem(HISTORY_KEY);
+
+        if (!saved) return;
+
+        const parsed = JSON.parse(saved);
+
+        if (!Array.isArray(parsed)) return;
+
+        history = parsed.slice(-MAX_MESSAGES);
+
+        if (history.length > 0) {
+          welcome.remove();
+        }
+
+        history.forEach(item => {
+          if (
+            typeof item.text === "string" &&
+            (item.type === "user" || item.type === "bot")
+          ) {
+            renderMessage(item.text, item.type, item.image || null);
+          }
+        });
+
+      } catch (error) {
+        console.warn("Не удалось загрузить историю.", error);
+        history = [];
+      }
+    }
+
+    function renderMessage(text, type, image = null) {
+      const message = document.createElement("div");
+      message.className = "message " + type;
+
+      if (image) {
+        const img = document.createElement("img");
+        img.src = image;
+        img.alt = "Отправленная фотография";
+        message.appendChild(img);
+      }
+
+      if (text) {
+        const content = document.createElement("div");
+        content.textContent = text;
+        message.appendChild(content);
+      }
+
+      chat.appendChild(message);
+      chat.scrollTop = chat.scrollHeight;
+    }
+
+    function addMessage(text, type, image = null) {
+      renderMessage(text, type, image);
+
+      history.push({
+        text: text,
+        type: type,
+        image: image
+      });
+
+      saveHistory();
+    }
+
+    // Выбор фотографии
     attachButton.addEventListener("click", () => {
       imageInput.click();
     });
@@ -342,27 +430,7 @@
 
     removeImage.addEventListener("click", clearImage);
 
-    function addMessage(text, type, image = null) {
-      const message = document.createElement("div");
-      message.className = "message " + type;
-
-      if (image) {
-        const img = document.createElement("img");
-        img.src = image;
-        img.alt = "Отправленная фотография";
-        message.appendChild(img);
-      }
-
-      if (text) {
-        const content = document.createElement("div");
-        content.textContent = text;
-        message.appendChild(content);
-      }
-
-      chat.appendChild(message);
-      chat.scrollTop = chat.scrollHeight;
-    }
-
+    // Отправка сообщения
     async function sendMessage() {
       if (sending) return;
 
@@ -439,6 +507,9 @@
         sendMessage();
       }
     });
+
+    // Загружаем историю при запуске
+    loadHistory();
   </script>
 
 </body>
