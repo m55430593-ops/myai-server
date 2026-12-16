@@ -6,7 +6,7 @@ import { GoogleGenAI } from "@google/genai";
 const app = express();
 
 app.use(cors());
-app.use(express.json({ limit: "10mb" }));
+app.use(express.json({ limit: "8mb" }));
 app.use(express.static(process.cwd()));
 
 const ai = new GoogleGenAI({
@@ -21,25 +21,76 @@ app.get("/", (req, res) => {
   res.sendFile(process.cwd() + "/index.html");
 });
 
+function isTemporaryError(error) {
+  const message = String(
+    error?.message || error || ""
+  ).toLowerCase();
+
+  return (
+    message.includes("503") ||
+    message.includes("429") ||
+    message.includes("unavailable") ||
+    message.includes("high demand") ||
+    message.includes("resource_exhausted")
+  );
+}
+
+async function generateWithRetry(contents) {
+  const delays = [2000, 4000, 8000];
+
+  for (let attempt = 0; attempt < 4; attempt++) {
+    try {
+      return await ai.models.generateContent({
+        model: "gemini-3.5-flash-lite",
+        contents
+      });
+    } catch (error) {
+      console.error(
+        `Gemini attempt ${attempt + 1} failed:`,
+        error?.message || error
+      );
+
+      if (!isTemporaryError(error) || attempt === 3) {
+        throw error;
+      }
+
+      await new Promise(resolve =>
+        setTimeout(resolve, delays[attempt])
+      );
+    }
+  }
+
+  throw new Error("Gemini did not respond");
+}
+
 app.post("/chat", async (req, res) => {
   try {
-    let message = req.body.message;
+    const message = req.body.message;
     const image = req.body.image;
 
-    if (typeof message !== "string") {
-      message = "";
+    if (
+      (!message || typeof message !== "string") &&
+      !image
+    ) {
+      return res.status(400).json({
+        error: "Введите сообщение или прикрепите фотографию."
+      });
     }
 
     if (!process.env.GEMINI_API_KEY) {
       return res.status(500).json({
-        error: "Не найден API-ключ Gemini"
+        error: "Не найден API-ключ Gemini."
       });
     }
 
     const parts = [];
 
-    if (message.trim()) {
-      parts.push({ text: message.trim() });
+    if (message && typeof message === "string") {
+      parts.push({ text: message });
+    } else {
+      parts.push({
+        text: "Опиши, что изображено на фотографии."
+      });
     }
 
     if (image) {
@@ -49,55 +100,50 @@ app.post("/chat", async (req, res) => {
 
       if (!match) {
         return res.status(400).json({
-          error: "Неподдерживаемый формат фотографии"
+          error: "Неподдерживаемый формат фотографии."
         });
       }
 
       const mimeType = match[1];
-      const base64Data = match[2];
+      const data = match[2];
 
-      if (base64Data.length > 7 * 1024 * 1024) {
+      if (data.length > 7 * 1024 * 1024) {
         return res.status(413).json({
-          error: "Фотография слишком большая. Максимум 5 МБ."
+          error: "Фотография слишком большая."
         });
       }
 
       parts.push({
         inlineData: {
           mimeType,
-          data: base64Data
+          data
         }
       });
     }
 
-    if (parts.length === 0) {
-      return res.status(400).json({
-        error: "Напиши сообщение или прикрепи фотографию"
-      });
-    }
-
-    if (image && !message.trim()) {
-      parts.unshift({
-        text: "Опиши фотографию и объясни, что на ней изображено."
-      });
-    }
-
-    const result = await ai.models.generateContent({
-      model: "gemini-3.5-flash-lite",
-      contents: [
-        {
-          role: "user",
-          parts
-        }
-      ]
-    });
+    const result = await generateWithRetry([
+      {
+        role: "user",
+        parts
+      }
+    ]);
 
     res.json({
-      reply: result.text || "Не удалось получить ответ."
+      reply: result.text || "Gemini не вернула текстовый ответ."
     });
 
   } catch (error) {
-    console.error("MyAI error:", error.message);
+    console.error("MyAI final error:", error?.message || error);
+
+    const message = String(
+      error?.message || ""
+    ).toLowerCase();
+
+    if (isTemporaryError(error)) {
+      return res.status(503).json({
+        error: "Gemini сейчас перегружена. Я попробовала повторить запрос, но ответа пока нет. Попробуйте ещё раз немного позже."
+      });
+    }
 
     res.status(500).json({
       error: "Не удалось получить ответ от ИИ. Попробуйте позже."
