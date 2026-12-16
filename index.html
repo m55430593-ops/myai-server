@@ -21,7 +21,7 @@
     }
 
     header {
-      padding: 18px;
+      padding: 15px;
       text-align: center;
       border-bottom: 1px solid #25203b;
       background: #0d0a1a;
@@ -46,10 +46,72 @@
       width: 100%;
       max-width: 850px;
       margin: 0 auto;
-      padding: 18px;
+      padding: 15px;
       flex: 1;
       display: flex;
       flex-direction: column;
+    }
+
+    .chat-controls {
+      display: flex;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    .new-chat {
+      flex: 1;
+      padding: 12px;
+      color: white;
+      background: linear-gradient(135deg, #7139b9, #345bc0);
+      border: 0;
+      border-radius: 12px;
+      font-size: 14px;
+      cursor: pointer;
+    }
+
+    .chat-list {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      margin-bottom: 15px;
+    }
+
+    .chat-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 12px;
+      background: #171326;
+      border: 1px solid #302747;
+      border-radius: 11px;
+    }
+
+    .chat-item.active {
+      border-color: #a45cff;
+      background: #24183a;
+    }
+
+    .chat-open {
+      flex: 1;
+      min-width: 0;
+      background: transparent;
+      border: 0;
+      color: white;
+      text-align: left;
+      font-size: 13px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+
+    .delete-chat {
+      background: #382044;
+      color: #fff;
+      border: 0;
+      border-radius: 7px;
+      padding: 6px 9px;
+      cursor: pointer;
     }
 
     #chat {
@@ -219,16 +281,16 @@
   </header>
 
   <main>
-    <div id="chat">
-      <div class="welcome" id="welcome">
-        <div class="robot">🤖</div>
-        <h1>Привет! Я MyAI</h1>
-        <p>
-          Я могу отвечать на вопросы, помогать с задачами
-          и анализировать фотографии.
-        </p>
-      </div>
+
+    <div class="chat-controls">
+      <button class="new-chat" id="newChatButton" type="button">
+        ＋ Новый чат
+      </button>
     </div>
+
+    <div class="chat-list" id="chatList"></div>
+
+    <div id="chat"></div>
 
     <div class="input-area">
 
@@ -270,81 +332,107 @@
 
   <script>
     const chat = document.getElementById("chat");
-    const welcome = document.getElementById("welcome");
+    const chatList = document.getElementById("chatList");
     const messageInput = document.getElementById("messageInput");
     const imageInput = document.getElementById("imageInput");
     const attachButton = document.getElementById("attachButton");
     const sendButton = document.getElementById("sendButton");
+    const newChatButton = document.getElementById("newChatButton");
     const preview = document.getElementById("preview");
     const previewImage = document.getElementById("previewImage");
     const removeImage = document.getElementById("removeImage");
 
-    const HISTORY_KEY = "myai_chat_history";
-    const MAX_MESSAGES = 30;
+    const STORAGE_KEY = "myai_chats_v2";
+    const OLD_KEY = "myai_chat_history";
 
+    const MAX_MESSAGES = 30;
+    const MAX_CHATS = 15;
+
+    let chats = [];
+    let activeChatId = null;
     let selectedImage = null;
     let sending = false;
-    let history = [];
 
-    // Сохранение истории в браузере
-    function saveHistory() {
-      history = history.slice(-MAX_MESSAGES);
+    function createChat() {
+      return {
+        id: Date.now().toString() + Math.random().toString(36).slice(2),
+        title: "Новый чат",
+        messages: [],
+        created: Date.now()
+      };
+    }
 
+    function getActiveChat() {
+      return chats.find(item => item.id === activeChatId);
+    }
+
+    // Сохранение всех чатов
+    function saveChats() {
       try {
-        localStorage.setItem(HISTORY_KEY, JSON.stringify(history));
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({
+          chats: chats,
+          activeChatId: activeChatId
+        }));
       } catch (error) {
-        // Если места мало, удаляем старые сообщения и фотографии
-        while (history.length > 0) {
-          history.shift();
-
-          try {
-            localStorage.setItem(HISTORY_KEY, JSON.stringify(history));
-            return;
-          } catch (e) {
-            // Продолжаем освобождать место
-          }
-        }
-
-        try {
-          localStorage.setItem(HISTORY_KEY, "[]");
-        } catch (e) {
-          console.warn("Не удалось сохранить историю.");
-        }
+        alert("Не удалось сохранить историю. Возможно, в браузере закончилось место.");
       }
     }
 
-    // Восстановление истории при открытии страницы
-    function loadHistory() {
+    // Загрузка и перенос старой истории
+    function loadChats() {
       try {
-        const saved = localStorage.getItem(HISTORY_KEY);
+        const saved = localStorage.getItem(STORAGE_KEY);
 
-        if (!saved) return;
+        if (saved) {
+          const data = JSON.parse(saved);
 
-        const parsed = JSON.parse(saved);
-
-        if (!Array.isArray(parsed)) return;
-
-        history = parsed.slice(-MAX_MESSAGES);
-
-        if (history.length > 0) {
-          welcome.remove();
-        }
-
-        history.forEach(item => {
-          if (
-            typeof item.text === "string" &&
-            (item.type === "user" || item.type === "bot")
-          ) {
-            renderMessage(item.text, item.type, item.image || null);
+          if (Array.isArray(data.chats)) {
+            chats = data.chats;
+            activeChatId = data.activeChatId;
           }
-        });
+        } else {
+          const oldHistory = localStorage.getItem(OLD_KEY);
 
+          if (oldHistory) {
+            const messages = JSON.parse(oldHistory);
+
+            if (Array.isArray(messages)) {
+              const oldChat = createChat();
+              oldChat.title = "Старая переписка";
+              oldChat.messages = messages;
+              chats.push(oldChat);
+              activeChatId = oldChat.id;
+            }
+          }
+        }
       } catch (error) {
-        console.warn("Не удалось загрузить историю.", error);
-        history = [];
+        console.warn("Ошибка загрузки истории:", error);
       }
+
+      if (!Array.isArray(chats)) chats = [];
+
+      chats = chats.filter(item =>
+        item &&
+        typeof item.id === "string" &&
+        Array.isArray(item.messages)
+      );
+
+      if (!getActiveChat()) {
+        if (chats.length === 0) {
+          const firstChat = createChat();
+          chats.push(firstChat);
+          activeChatId = firstChat.id;
+        } else {
+          activeChatId = chats[0].id;
+        }
+      }
+
+      saveChats();
+      renderChatList();
+      renderActiveChat();
     }
 
+    // Отображение сообщения
     function renderMessage(text, type, image = null) {
       const message = document.createElement("div");
       message.className = "message " + type;
@@ -363,20 +451,116 @@
       }
 
       chat.appendChild(message);
+    }
+
+    function renderActiveChat() {
+      chat.innerHTML = "";
+
+      const active = getActiveChat();
+
+      if (!active || active.messages.length === 0) {
+        const welcome = document.createElement("div");
+        welcome.className = "welcome";
+        welcome.innerHTML = `
+          <div class="robot">🤖</div>
+          <h1>Привет! Я MyAI</h1>
+          <p>
+            Я могу отвечать на вопросы, помогать с задачами
+            и анализировать фотографии.
+          </p>
+        `;
+        chat.appendChild(welcome);
+      } else {
+        active.messages.forEach(item => {
+          renderMessage(item.text, item.type, item.image || null);
+        });
+      }
+
       chat.scrollTop = chat.scrollHeight;
+      renderChatList();
     }
 
-    function addMessage(text, type, image = null) {
-      renderMessage(text, type, image);
+    // Отображение списка чатов
+    function renderChatList() {
+      chatList.innerHTML = "";
 
-      history.push({
-        text: text,
-        type: type,
-        image: image
+      chats.slice().reverse().forEach(item => {
+        const row = document.createElement("div");
+        row.className = "chat-item";
+
+        if (item.id === activeChatId) {
+          row.classList.add("active");
+        }
+
+        const openButton = document.createElement("button");
+        openButton.className = "chat-open";
+        openButton.type = "button";
+        openButton.textContent = "💬 " + item.title;
+
+        openButton.addEventListener("click", () => {
+          if (sending) return;
+
+          activeChatId = item.id;
+          clearImage();
+          renderActiveChat();
+          saveChats();
+        });
+
+        const deleteButton = document.createElement("button");
+        deleteButton.className = "delete-chat";
+        deleteButton.type = "button";
+        deleteButton.textContent = "✕";
+        deleteButton.title = "Удалить чат";
+
+        deleteButton.addEventListener("click", () => {
+          if (sending) return;
+
+          if (!confirm("Удалить этот чат?")) return;
+
+          chats = chats.filter(chatItem => chatItem.id !== item.id);
+
+          if (activeChatId === item.id) {
+            if (chats.length > 0) {
+              activeChatId = chats[chats.length - 1].id;
+            } else {
+              const newItem = createChat();
+              chats.push(newItem);
+              activeChatId = newItem.id;
+            }
+          }
+
+          saveChats();
+          renderActiveChat();
+        });
+
+        row.appendChild(openButton);
+        row.appendChild(deleteButton);
+        chatList.appendChild(row);
       });
-
-      saveHistory();
     }
+
+    // Создание нового чата
+    function newChat() {
+      if (sending) return;
+
+      const item = createChat();
+
+      chats.push(item);
+
+      if (chats.length > MAX_CHATS) {
+        chats = chats.slice(-MAX_CHATS);
+      }
+
+      activeChatId = item.id;
+
+      clearImage();
+      messageInput.value = "";
+
+      saveChats();
+      renderActiveChat();
+    }
+
+    newChatButton.addEventListener("click", newChat);
 
     // Выбор фотографии
     attachButton.addEventListener("click", () => {
@@ -430,6 +614,30 @@
 
     removeImage.addEventListener("click", clearImage);
 
+    // Добавление сообщения в текущий чат
+    function addMessage(text, type, image = null) {
+      const active = getActiveChat();
+
+      if (!active) return;
+
+      active.messages.push({
+        text: text,
+        type: type,
+        image: image
+      });
+
+      active.messages = active.messages.slice(-MAX_MESSAGES);
+
+      if (type === "user" && active.title === "Новый чат") {
+        active.title = text
+          ? text.slice(0, 35)
+          : "Чат с фотографией";
+      }
+
+      saveChats();
+      renderActiveChat();
+    }
+
     // Отправка сообщения
     async function sendMessage() {
       if (sending) return;
@@ -442,11 +650,8 @@
       sending = true;
       sendButton.disabled = true;
       attachButton.disabled = true;
+      newChatButton.disabled = true;
       messageInput.disabled = true;
-
-      if (welcome) {
-        welcome.remove();
-      }
 
       addMessage(text, "user", image);
 
@@ -495,6 +700,7 @@
         sending = false;
         sendButton.disabled = false;
         attachButton.disabled = false;
+        newChatButton.disabled = false;
         messageInput.disabled = false;
         messageInput.focus();
       }
@@ -502,14 +708,14 @@
 
     sendButton.addEventListener("click", sendMessage);
 
-    messageInput.addEventListener("keydown", (event) => {
+    messageInput.addEventListener("keydown", event => {
       if (event.key === "Enter") {
         sendMessage();
       }
     });
 
-    // Загружаем историю при запуске
-    loadHistory();
+    // Запуск MyAI
+    loadChats();
   </script>
 
 </body>
