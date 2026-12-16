@@ -450,9 +450,11 @@
     const authMessage = document.getElementById("authMessage"), accountName = document.getElementById("accountName"), usageLabel = document.getElementById("usageLabel");
     const loginButton = document.getElementById("loginButton"), signupButton = document.getElementById("signupButton"), logoutButton = document.getElementById("logoutButton");
     let accessToken = null;
+    let currentUserId = null;
+    let currentUserEmail = "";
     async function signIn(){const email=emailInput.value.trim(),password=passwordInput.value;if(!email||!password){authMessage.textContent="Введи email и пароль.";return;}const {data,error}=await supabaseClient.auth.signInWithPassword({email,password});if(error){authMessage.textContent=error.message;return;}activateSession(data.session);}
     async function signUp(){const nickname=nicknameInput.value.trim(),email=emailInput.value.trim(),password=passwordInput.value;if(!nickname||!email||!password){authMessage.textContent="Заполни никнейм, email и пароль.";return;}if(password.length<6){authMessage.textContent="Пароль должен содержать минимум 6 символов.";return;}const {data,error}=await supabaseClient.auth.signUp({email,password,options:{data:{nickname}}});if(error){authMessage.textContent=error.message;return;}if(!data.session){authMessage.textContent="Аккаунт создан. Подтверди email по ссылке из письма, затем войди.";return;}activateSession(data.session);}
-    function activateSession(session){if(!session)return;accessToken=session.access_token;authScreen.classList.add("app-hidden");appShell.classList.remove("app-hidden");accountName.textContent=session.user.user_metadata?.nickname||session.user.email;usageLabel.textContent=(session.user.email||"").toLowerCase()==="m55430593@gmail.com"?"безлимит":"лимит 10 запросов в день";loadChats();}
+    function activateSession(session){if(!session)return;accessToken=session.access_token;currentUserId=session.user.id;currentUserEmail=(session.user.email||"").toLowerCase();authScreen.classList.add("app-hidden");appShell.classList.remove("app-hidden");accountName.textContent=session.user.user_metadata?.nickname||session.user.email;usageLabel.textContent=currentUserEmail==="m55430593@gmail.com"?"безлимит":"лимит 10 запросов в день";loadChats();}
     loginButton.addEventListener("click",signIn);signupButton.addEventListener("click",signUp);
     logoutButton.addEventListener("click",async()=>{await supabaseClient.auth.signOut();accessToken=null;appShell.classList.add("app-hidden");authScreen.classList.remove("app-hidden");});
     supabaseClient.auth.onAuthStateChange((_event,session)=>{if(session)activateSession(session);});
@@ -460,6 +462,7 @@
 
     const STORAGE_KEY = "myai_chats_v2";
     const OLD_KEY = "myai_chat_history";
+    function getAccountStorageKey(){return STORAGE_KEY+"_"+currentUserId;}
 
     const MAX_MESSAGES = 30;
     const MAX_CHATS = 15;
@@ -502,7 +505,8 @@
 
     function saveChats() {
       try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify({
+        if(!currentUserId)return;
+        localStorage.setItem(getAccountStorageKey(), JSON.stringify({
           chats: chats,
           activeChatId: activeChatId
         }));
@@ -513,7 +517,11 @@
 
     function loadChats() {
       try {
-        const saved = localStorage.getItem(STORAGE_KEY);
+        chats = [];
+        activeChatId = null;
+        if(!currentUserId)return;
+        const accountKey = getAccountStorageKey();
+        const saved = localStorage.getItem(accountKey);
 
         if (saved) {
           const data = JSON.parse(saved);
@@ -522,8 +530,15 @@
             chats = data.chats;
             activeChatId = data.activeChatId;
           }
-        } else {
-          const oldHistory = localStorage.getItem(OLD_KEY);
+        } else if (currentUserEmail === "m55430593@gmail.com") {
+          // Переносим прежнюю общую историю только в аккаунт владельца,
+          // чтобы другие пользователи не получили чужие переписки.
+          const sharedHistory = localStorage.getItem(STORAGE_KEY);
+          if(sharedHistory){
+            const sharedData = JSON.parse(sharedHistory);
+            if(Array.isArray(sharedData.chats)){chats=sharedData.chats;activeChatId=sharedData.activeChatId;}
+          }
+          const oldHistory = chats.length ? null : localStorage.getItem(OLD_KEY);
 
           if (oldHistory) {
             const messages = JSON.parse(oldHistory);
@@ -542,6 +557,7 @@
       }
 
       if (!Array.isArray(chats)) chats = [];
+      saveChats();
 
       chats = chats.filter(item =>
         item &&
