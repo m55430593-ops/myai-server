@@ -2,6 +2,7 @@
 import express from "express";
 import cors from "cors";
 import { GoogleGenAI } from "@google/genai";
+import { createClient } from "@supabase/supabase-js";
 
 const app = express();
 
@@ -9,9 +10,27 @@ app.use(cors());
 app.use(express.json({ limit: "10mb" }));
 app.use(express.static(process.cwd()));
 
-const ai = new GoogleGenAI({
-  apiKey: process.env.GEMINI_API_KEY
-});
+const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+const supabaseUrl = process.env.SUPABASE_URL;
+const supabaseSecretKey = process.env.SUPABASE_SECRET_KEY;
+const ownerEmail = (process.env.OWNER_EMAIL || "m55430593@gmail.com").toLowerCase();
+const supabase = supabaseUrl && supabaseSecretKey ? createClient(supabaseUrl, supabaseSecretKey, { auth: { persistSession: false, autoRefreshToken: false } }) : null;
+
+async function authenticateAndCheckLimit(req, res) {
+  if (!supabase) { res.status(503).json({ error: "Авторизация MyAI ещё не настроена на сервере." }); return null; }
+  const authorization = req.headers.authorization || "";
+  const token = authorization.startsWith("Bearer ") ? authorization.slice(7) : "";
+  if (!token) { res.status(401).json({ error: "Войди в аккаунт, чтобы пользоваться MyAI." }); return null; }
+  const { data, error } = await supabase.auth.getUser(token);
+  if (error || !data.user) { res.status(401).json({ error: "Сессия истекла. Войди в аккаунт снова." }); return null; }
+  const user = data.user;
+  const isOwner = (user.email || "").toLowerCase() === ownerEmail;
+  if (isOwner) return { user, isOwner, requestCount: null };
+  const { data: count, error: usageError } = await supabase.rpc("consume_myai_daily_request", { p_user_id: user.id, p_daily_limit: 10 });
+  if (usageError) { console.error("Daily usage error:", usageError.message); res.status(503).json({ error: "Не удалось проверить дневной лимит. Попробуй немного позже." }); return null; }
+  if (count === null || count === undefined) { res.status(429).json({ error: "Ты использовал все 10 запросов на сегодня. Попробуй завтра." }); return null; }
+  return { user, isOwner, requestCount: count };
+}
 
 const SYSTEM_INSTRUCTION = `
 Ты — MyAI, дружелюбный и умный ИИ-помощник.
@@ -67,6 +86,8 @@ app.get("/", (req, res) => {
 
 app.post("/chat", async (req, res) => {
   try {
+    const account = await authenticateAndCheckLimit(req, res);
+    if (!account) return;
     let message = req.body.message;
     const image = req.body.image;
 
@@ -168,9 +189,7 @@ app.post("/chat", async (req, res) => {
       throw lastError || new Error("Нет ответа от ИИ");
     }
 
-    res.json({
-      reply: result.text || "Не удалось сформировать ответ."
-    });
+    res.json({ reply: result.text || "Не удалось сформировать ответ.", isOwner: account.isOwner, remaining: account.isOwner ? null : Math.max(0, 10 - account.requestCount) });
 
   } catch (error) {
     console.error("MyAI error:", error.message);
