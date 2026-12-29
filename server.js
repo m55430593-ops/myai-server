@@ -6,9 +6,51 @@ import { createClient } from "@supabase/supabase-js";
 
 const app = express();
 
-app.use(cors());
-app.use(express.json({ limit: "10mb" }));
-app.use(express.static(process.cwd()));
+const APP_ORIGIN = "https://myai-server-gcxr.onrender.com";
+
+// Browser requests from unknown sites are rejected. Same-origin MyAI requests remain allowed.
+app.use((req, res, next) => {
+  const origin = req.get("origin");
+  if (origin && origin !== APP_ORIGIN) {
+    return res.status(403).json({ error: "Запрос с этого сайта запрещён." });
+  }
+  next();
+});
+app.use(cors({ origin: APP_ORIGIN, methods: ["GET", "POST"], allowedHeaders: ["Content-Type", "Authorization"] }));
+
+// Basic browser security headers.
+app.disable("x-powered-by");
+app.use((req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  next();
+});
+
+// 5 MB image uploads need about 6.7 MB after base64 encoding.
+app.use(express.json({ limit: "8mb", strict: true }));
+
+// Per-account burst protection. The daily quota remains unchanged.
+const requestWindows = new Map();
+function checkBurstLimit(userId) {
+  const now = Date.now();
+  const windowMs = 60 * 1000;
+  const maxRequests = 20;
+  const recent = (requestWindows.get(userId) || []).filter(time => now - time < windowMs);
+  if (recent.length >= maxRequests) {
+    requestWindows.set(userId, recent);
+    return false;
+  }
+  recent.push(now);
+  requestWindows.set(userId, recent);
+  if (requestWindows.size > 2000) {
+    for (const [id, times] of requestWindows) {
+      if (!times.length || now - times[times.length - 1] >= windowMs) requestWindows.delete(id);
+    }
+  }
+  return true;
+}
 
 const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 const supabaseUrl = process.env.SUPABASE_URL;
@@ -25,6 +67,10 @@ async function authenticateAndCheckLimit(req, res) {
   if (error || !data.user) { res.status(401).json({ error: "Сессия истекла. Войди в аккаунт снова." }); return null; }
   const user = data.user;
   const isOwner = (user.email || "").toLowerCase() === ownerEmail;
+  if (!checkBurstLimit(user.id)) {
+    res.status(429).json({ error: "Слишком много запросов подряд. Подожди минуту и попробуй снова." });
+    return null;
+  }
   if (isOwner) return { user, isOwner, requestCount: null };
   const { data: count, error: usageError } = await supabase.rpc("consume_myai_daily_request", { p_user_id: user.id, p_daily_limit: 10 });
   if (usageError) { console.error("Daily usage error:", usageError.message); res.status(503).json({ error: "Не удалось проверить дневной лимит. Попробуй немного позже." }); return null; }
@@ -97,8 +143,21 @@ app.post("/chat", async (req, res) => {
   try {
     const account = await authenticateAndCheckLimit(req, res);
     if (!account) return;
+    if (!req.body || typeof req.body !== "object" || Array.isArray(req.body)) {
+      return res.status(400).json({ error: "Некорректный формат запроса." });
+    }
     let message = req.body.message;
     const image = req.body.image;
+
+    if (message !== undefined && typeof message !== "string") {
+      return res.status(400).json({ error: "Текст сообщения должен быть строкой." });
+    }
+    if (image !== undefined && image !== null && typeof image !== "string") {
+      return res.status(400).json({ error: "Некорректный формат фотографии." });
+    }
+    if (typeof message === "string" && message.length > 12000) {
+      return res.status(413).json({ error: "Сообщение слишком длинное. Максимум 12 000 символов." });
+    }
 
     if (!process.env.GEMINI_API_KEY) {
       return res.status(500).json({
