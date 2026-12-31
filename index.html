@@ -206,6 +206,66 @@
 
     .attach { background: #302342; }
 
+    .search-toggle {
+      width: 43px;
+      min-width: 43px;
+      height: 43px;
+      display: grid;
+      place-items: center;
+      padding: 0;
+      border: 1px solid #413653;
+      border-radius: 50%;
+      background: #211a32;
+      color: #fff;
+      cursor: pointer;
+      transition: color .18s ease, background .18s ease, border-color .18s ease, box-shadow .18s ease;
+    }
+
+    .search-toggle svg { width: 21px; height: 21px; }
+    .search-toggle[aria-pressed="true"] {
+      color: #d9baff;
+      background: #2b1945;
+      border-color: #a45cff;
+      box-shadow: 0 0 0 2px rgba(164, 92, 255, .13), 0 0 14px rgba(164, 92, 255, .32);
+    }
+
+    .search-toggle:focus-visible {
+      outline: 2px solid #a45cff;
+      outline-offset: 3px;
+    }
+
+    .grounding-panel {
+      margin-top: 12px;
+      padding-top: 10px;
+      border-top: 1px solid #393047;
+      font-size: 12px;
+    }
+
+    .grounding-title {
+      color: #cbb6ed;
+      font-weight: 600;
+      margin-bottom: 8px;
+    }
+
+    .grounding-sources { display: flex; flex-direction: column; gap: 7px; }
+    .grounding-source {
+      color: #bda5ee;
+      text-decoration: none;
+      overflow-wrap: anywhere;
+    }
+    .grounding-source:hover { color: #dfcaff; text-decoration: underline; }
+
+    .search-entry-point {
+      display: block;
+      width: 100%;
+      min-height: 92px;
+      height: 112px;
+      margin: 0 0 10px;
+      border: 0;
+      border-radius: 9px;
+      background: #fff;
+    }
+
     .send {
       background: linear-gradient(135deg, #a45cff, #477bff);
       padding: 0 15px;
@@ -410,6 +470,15 @@
           📎
         </button>
 
+        <button class="search-toggle" id="searchToggle" type="button"
+          aria-label="Поиск в интернете выключен" aria-pressed="false"
+          title="Включить поиск в интернете">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="9"></circle>
+            <path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18"></path>
+          </svg>
+        </button>
+
         <input
           id="messageInput"
           type="text"
@@ -434,6 +503,7 @@
     const messageInput = document.getElementById("messageInput");
     const imageInput = document.getElementById("imageInput");
     const attachButton = document.getElementById("attachButton");
+    const searchToggle = document.getElementById("searchToggle");
     const sendButton = document.getElementById("sendButton");
     const newChatButton = document.getElementById("newChatButton");
     const preview = document.getElementById("preview");
@@ -470,6 +540,7 @@
     let chats = [];
     let activeChatId = null;
     let selectedImage = null;
+    let useSearch = false;
     let sending = false;
 
     function openDrawer() {
@@ -580,7 +651,7 @@
       renderActiveChat();
     }
 
-    function renderMessage(text, type, image = null) {
+    function renderMessage(text, type, image = null, grounding = null) {
       const message = document.createElement("div");
       message.className = "message " + type;
 
@@ -595,6 +666,48 @@
         const content = document.createElement("div");
         content.textContent = text;
         message.appendChild(content);
+      }
+
+      if (type === "bot" && grounding) {
+        if (grounding.searchEntryPoint) {
+          const entryFrame = document.createElement("iframe");
+          entryFrame.className = "search-entry-point";
+          entryFrame.title = "Подсказки Google Search";
+          entryFrame.setAttribute("sandbox", "allow-popups allow-popups-to-escape-sandbox");
+          entryFrame.referrerPolicy = "no-referrer";
+          entryFrame.srcdoc = grounding.searchEntryPoint;
+          message.appendChild(entryFrame);
+        }
+
+        const sources = Array.isArray(grounding.sources) ? grounding.sources : [];
+        if (sources.length) {
+          const panel = document.createElement("div");
+          panel.className = "grounding-panel";
+          const heading = document.createElement("div");
+          heading.className = "grounding-title";
+          heading.textContent = "Источники";
+          panel.appendChild(heading);
+
+          const list = document.createElement("div");
+          list.className = "grounding-sources";
+          sources.forEach(source => {
+            try {
+              const url = new URL(source.uri);
+              if (url.protocol !== "https:") return;
+              const link = document.createElement("a");
+              link.className = "grounding-source";
+              link.href = url.href;
+              link.target = "_blank";
+              link.rel = "noopener noreferrer";
+              link.textContent = source.title || url.hostname;
+              list.appendChild(link);
+            } catch (_) {}
+          });
+          if (list.childElementCount) {
+            panel.appendChild(list);
+            message.appendChild(panel);
+          }
+        }
       }
 
       chat.appendChild(message);
@@ -619,7 +732,7 @@
         chat.appendChild(welcome);
       } else {
         active.messages.forEach(item => {
-          renderMessage(item.text, item.type, item.image || null);
+          renderMessage(item.text, item.type, item.image || null, item.grounding || null);
         });
       }
 
@@ -765,14 +878,22 @@
 
     removeImage.addEventListener("click", clearImage);
 
-    function addMessage(text, type, image = null) {
+    searchToggle.addEventListener("click", () => {
+      useSearch = !useSearch;
+      searchToggle.setAttribute("aria-pressed", String(useSearch));
+      searchToggle.setAttribute("aria-label", useSearch ? "Поиск в интернете включён" : "Поиск в интернете выключен");
+      searchToggle.title = useSearch ? "Выключить поиск в интернете" : "Включить поиск в интернете";
+    });
+
+    function addMessage(text, type, image = null, grounding = null) {
       const active = getActiveChat();
       if (!active) return;
 
       active.messages.push({
         text: text,
         type: type,
-        image: image
+        image: image,
+        grounding: grounding
       });
 
       active.messages = active.messages.slice(-MAX_MESSAGES);
@@ -792,12 +913,14 @@
 
       const text = messageInput.value.trim();
       const image = selectedImage;
+      const searchForThisMessage = useSearch;
 
       if (!text && !image) return;
 
       sending = true;
       sendButton.disabled = true;
       attachButton.disabled = true;
+      searchToggle.disabled = true;
       newChatButton.disabled = true;
       messageInput.disabled = true;
 
@@ -808,7 +931,7 @@
 
       const loading = document.createElement("div");
       loading.className = "message bot";
-      loading.textContent = "MyAI думает...";
+      loading.textContent = searchForThisMessage ? "Ищу в интернете и готовлю ответ..." : "MyAI думает...";
       chat.appendChild(loading);
 
       try {
@@ -820,7 +943,8 @@
           },
           body: JSON.stringify({
             message: text,
-            image: image
+            image: image,
+            useSearch: searchForThisMessage
           })
         });
 
@@ -833,7 +957,7 @@
         }
 
         if (data.remaining !== null && data.remaining !== undefined) usageLabel.textContent = "осталось запросов сегодня: " + data.remaining;
-        addMessage(data.reply || "Не удалось получить ответ.", "bot");
+        addMessage(data.reply || "Не удалось получить ответ.", "bot", null, data.grounding || null);
 
       } catch (error) {
         loading.remove();
@@ -847,6 +971,7 @@
         sending = false;
         sendButton.disabled = false;
         attachButton.disabled = false;
+        searchToggle.disabled = false;
         newChatButton.disabled = false;
         messageInput.disabled = false;
         messageInput.focus();
