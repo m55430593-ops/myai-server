@@ -155,6 +155,10 @@ app.post("/chat", async (req, res) => {
     if (image !== undefined && image !== null && typeof image !== "string") {
       return res.status(400).json({ error: "Некорректный формат фотографии." });
     }
+    if (req.body.useSearch !== undefined && typeof req.body.useSearch !== "boolean") {
+      return res.status(400).json({ error: "Некорректный параметр поиска." });
+    }
+    const useSearch = req.body.useSearch === true;
     if (typeof message === "string" && message.length > 12000) {
       return res.status(413).json({ error: "Сообщение слишком длинное. Максимум 12 000 символов." });
     }
@@ -228,7 +232,8 @@ app.post("/chat", async (req, res) => {
           ],
           config: {
             systemInstruction: SYSTEM_INSTRUCTION,
-            temperature: 0.6
+            temperature: 0.6,
+            ...(useSearch ? { tools: [{ googleSearch: {} }] } : {})
           }
         });
 
@@ -257,7 +262,28 @@ app.post("/chat", async (req, res) => {
       throw lastError || new Error("Нет ответа от ИИ");
     }
 
-    res.json({ reply: result.text || "Не удалось сформировать ответ.", isOwner: account.isOwner, remaining: account.isOwner ? null : Math.max(0, 10 - account.requestCount) });
+    const groundingMetadata = result.candidates?.[0]?.groundingMetadata;
+    const seenSourceUrls = new Set();
+    const sources = (groundingMetadata?.groundingChunks || [])
+      .filter(chunk => chunk.web?.uri && /^https:\/\//i.test(chunk.web.uri))
+      .map(chunk => ({ title: chunk.web.title || new URL(chunk.web.uri).hostname, uri: chunk.web.uri }))
+      .filter(source => {
+        if (seenSourceUrls.has(source.uri)) return false;
+        seenSourceUrls.add(source.uri);
+        return true;
+      })
+      .slice(0, 8);
+
+    res.json({
+      reply: result.text || "Не удалось сформировать ответ.",
+      isOwner: account.isOwner,
+      remaining: account.isOwner ? null : Math.max(0, 10 - account.requestCount),
+      grounding: useSearch ? {
+        sources,
+        searchEntryPoint: groundingMetadata?.searchEntryPoint?.renderedContent || null,
+        webSearchQueries: groundingMetadata?.webSearchQueries || []
+      } : null
+    });
 
   } catch (error) {
     console.error("MyAI error:", error.message);
